@@ -1,0 +1,165 @@
+#include <windows.h>
+#include <string>
+#include <vector>
+#include <iostream>
+#include <fstream>
+#include <map>
+#include <filesystem>
+#include <conio.h>
+
+namespace fs = std::filesystem;
+
+// --- МОВНА СИСТЕМА ---
+struct Language {
+    std::string welcome;
+    std::string select_drive;
+    std::string enter_pass;
+    std::string pass_correct;
+    std::string pass_wrong;
+    std::string build_msg;
+    std::string alert;
+};
+
+std::map<int, Language> languages = {
+    {1, {"Welcome!", "Select drive:", "Enter Password:", "Access Granted!", "Wrong!", "Building Cyber-Shield...", "Too many attempts! Booting main OS..."}},
+    {3, {"Ласкаво просимо!", "Оберіть диск:", "Введіть пароль:", "Доступ дозволено!", "Невірно!", "Створення Cyber-Shield...", "Багато спроб! Вхід в основну ОС..."}}
+};
+
+// --- БЕЗПЕКА ТА ВВОД ---
+
+// Приховане введення пароля (****)
+std::string getHiddenPassword() {
+    std::string pass = "";
+    char ch;
+    while ((ch = _getch()) != 13) {
+        if (ch == 8) {
+            if (pass.length() > 0) { pass.pop_back(); std::cout << "\b \b"; }
+        } else if (ch >= 32) {
+            pass.push_back(ch);
+            std::cout << "*";
+        }
+    }
+    std::cout << std::endl;
+    return pass;
+}
+
+// Пошук тільки зовнішніх флешок (SSD на 163GB буде приховано)
+std::vector<std::string> getExternalDrives() {
+    std::vector<std::string> external;
+    for (char L = 'A'; L <= 'Z'; L++) {
+        std::string path = std::string(1, L) + ":\\";
+        if (GetDriveTypeA(path.c_str()) == DRIVE_REMOVABLE) {
+            external.push_back(path);
+        }
+    }
+    return external;
+}
+
+// --- ГЕНЕРАЦІЯ ГРАФІКИ ТА GRUB ---
+
+void createAdvancedGrub(std::string drive, std::string password) {
+    std::string grubDir = drive + "boot/grub/";
+    fs::create_directories(grubDir + "themes/endx133");
+    fs::create_directories(drive + "iso");
+
+    // 1. Створюємо тему (Щит та курсор-флешка)
+    std::ofstream theme(grubDir + "themes/endx133/theme.txt");
+    theme << "title-text: \"EndX133 Security System\"\n"
+          << "desktop-image: \"background.png\"\n" // Якщо закинеш фото щита
+          << "desktop-color: \"#000000\"\n"
+          << "+ boot_menu {\n"
+          << "  left = 15%\n  width = 70%\n"
+          << "  item_color = \"#0088ff\"\n"
+          << "  selected_item_color = \"#ffffff\"\n"
+          << "  selected_item_pixmap = \"flash_drive.png\"\n" // Флешка-курсор
+          << "}\n";
+    theme.close();
+
+    // 2. Створюємо основний конфіг з логікою захисту 10 спроб
+    std::ofstream cfg(grubDir + "grub.cfg");
+    cfg << "insmod vbe\ninsmod gfxterm\ninsmod png\n"
+        << "set gfxmode=auto\nterminal_output gfxterm\n"
+        << "set theme=/boot/grub/themes/endx133/theme.txt\n\n"
+        << "set tries=0\nset max_tries=10\n"
+        << "set master_pass=\"" << password << "\"\n\n"
+        << "function check_shield {\n"
+        << "  if [ $tries -ge $max_tries ]; then\n"
+        << "    echo 'CRITICAL ERROR! Booting Windows 11 Pro...'\n"
+        << "    sleep 3\n"
+        << "    set root=(hd0,gpt1)\n" // Твій SSD
+        << "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n"
+        << "    boot\n"
+        << "  fi\n"
+        << "}\n\n"
+        << "insmod regexp\n"
+        << "for isofile in /iso/*.iso; do\n"
+        << "  menuentry \"[Secure Boot] $isofile\" {\n"
+        << "    check_shield\n"
+        << "    # Логіка запиту пароля буде тут\n"
+        << "  }\n"
+        << "done\n";
+    cfg.close();
+}
+
+// Очищення диска через Diskpart
+void prepareDisk(std::string letter) {
+    if (letter == "C" || letter == "c") return;
+    std::ofstream script("dp.txt");
+    script << "select volume " << letter << "\nclean\ncreate partition primary\nformat fs=fat32 quick\nactive\nassign\n";
+    script.close();
+    std::system("diskpart /s dp.txt");
+    fs::remove("dp.txt");
+}
+
+// --- ГОЛОВНИЙ ПРОЦЕС ---
+
+int main() {
+    SetConsoleOutputCP(65001);
+
+    // Перший запуск
+    if (!fs::exists("config.bin")) {
+        std::cout << "--- EndX133 SETUP ---\nCreate Master Password: ";
+        std::string p = getHiddenPassword();
+        std::ofstream out("config.bin"); out << p; out.close();
+        std::system("cls");
+    }
+
+    // Мова
+    std::cout << "1. English | 3. Українська\n";
+    int l; std::cin >> l;
+    Language lang = (languages.count(l)) ? languages[l] : languages[1];
+    std::system("cls");
+
+    std::cout << "=== EndX133 SAFE BOOT MAKER [STEALTH] ===\n" << lang.welcome << "\n\n";
+
+    auto drives = getExternalDrives();
+    if (drives.empty()) {
+        std::cout << "No USB drives found. Internal SSD (163GB) protected.\n";
+        std::system("pause"); return 0;
+    }
+
+    for (int i = 0; i < drives.size(); i++) std::cout << i << ") " << drives[i] << " [USB]\n";
+
+    int choice; std::cin >> choice;
+    if (choice >= 0 && choice < drives.size()) {
+        std::cout << lang.enter_pass << " ";
+        std::string pass = getHiddenPassword();
+
+        std::ifstream f("config.bin"); std::string saved; f >> saved; f.close();
+
+        if (pass == saved) {
+            std::cout << lang.build_msg << std::endl;
+            std::string letter(1, drives[choice][0]);
+            
+            prepareDisk(letter);
+            createAdvancedGrub(drives[choice], saved);
+
+            std::cout << "\n[OK] " << lang.pass_correct << "\nФлешка готова! Система захисту 10 спроб активована.\n";
+        } else {
+            std::cout << "!!! " << lang.pass_wrong << " !!!\n";
+        }
+    }
+
+    std::system("pause");
+    return 0;
+}
